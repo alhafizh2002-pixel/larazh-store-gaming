@@ -7,7 +7,6 @@ import { Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useToast } from "@/components/providers";
 import { Spinner } from "@/components/ui";
-import Logo from "@/components/logo";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -41,9 +40,6 @@ export default function AdminLoginPage() {
         .select("role")
         .eq("id", data.user.id)
         .single();
-        console.log("USER ID:", data.user.id);
-console.log("PROFILE:", profile);
-console.log("PROFILE ERROR:", profileError);
 
       if (profileError || profile?.role !== "admin") {
         await supabase.auth.signOut();
@@ -118,7 +114,9 @@ console.log("PROFILE ERROR:", profileError);
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-gold"
-                aria-label={showPassword ? "Sembunyikan password" : "Lihat password"}
+                aria-label={
+                  showPassword ? "Sembunyikan password" : "Lihat password"
+                }
               >
                 {showPassword ? (
                   <EyeOff className="h-4 w-4" />
