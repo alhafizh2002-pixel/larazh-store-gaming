@@ -1,0 +1,292 @@
+
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Eye, RefreshCw } from "lucide-react";
+import { supabase } from "@/lib/supabase";
+import { Modal, OrderBadge, PaymentBadge, Spinner } from "@/components/ui";
+import { useToast } from "@/components/providers";
+import { formatDateID, formatIDR } from "@/lib/utils";
+import type { Order } from "@/lib/types";
+
+export default function AdminOrders() {
+  const { push } = useToast();
+  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [selected, setSelected] = useState<Order | null>(null);
+  const [filter, setFilter] = useState("all");
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase
+      .from("orders")
+      .select("*, order_items(*)")
+      .order("created_at", { ascending: false });
+
+    if (error) {
+      push("Gagal memuat pesanan.", "error");
+      setOrders([]);
+      return;
+    }
+
+    setOrders((data as Order[]) ?? []);
+  }, [push]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const updateOrder = async (
+    id: string,
+    values: Partial<Order>
+  ) => {
+    setSaving(true);
+
+    const { error } = await supabase
+      .from("orders")
+      .update(values)
+      .eq("id", id);
+
+    if (error) {
+      push("Gagal memperbarui pesanan.", "error");
+    } else {
+      push("Status pesanan berhasil diperbarui.");
+      setSelected(null);
+      await load();
+    }
+
+    setSaving(false);
+  };
+
+  const filtered = (orders ?? []).filter((order) => {
+    if (filter === "all") return true;
+    if (filter === "pending") return order.payment_status === "pending";
+    if (filter === "verified") return order.payment_status === "verified";
+    if (filter === "completed") return order.order_status === "completed";
+    return true;
+  });
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="section-title">Kelola Pesanan</h1>
+          <p className="section-sub">
+            Periksa pembayaran dan proses pesanan pembeli.
+          </p>
+        </div>
+
+        <button onClick={load} className="btn-ghost">
+          <RefreshCw className="h-4 w-4" />
+          Muat Ulang
+        </button>
+      </div>
+
+      <div className="mt-6 flex flex-wrap gap-2">
+        {[
+          ["all", "Semua"],
+          ["pending", "Menunggu Pembayaran"],
+          ["verified", "Terverifikasi"],
+          ["completed", "Selesai"],
+        ].map(([value, label]) => (
+          <button
+            key={value}
+            onClick={() => setFilter(value)}
+            className={`rounded-xl px-4 py-2 text-xs font-bold ${
+              filter === value
+                ? "bg-gold text-ink"
+                : "border border-white/10 bg-white/5 text-slate-400"
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="glass mt-5 overflow-hidden rounded-2xl">
+        {orders === null ? (
+          <div className="grid place-items-center py-16">
+            <Spinner />
+          </div>
+        ) : filtered.length === 0 ? (
+          <p className="p-10 text-center text-sm text-slate-400">
+            Belum ada pesanan untuk kategori ini.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[850px] text-left text-sm">
+              <thead className="bg-white/5 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Nomor</th>
+                  <th className="px-4 py-3">Pembeli</th>
+                  <th className="px-4 py-3">Total</th>
+                  <th className="px-4 py-3">Pembayaran</th>
+                  <th className="px-4 py-3">Pesanan</th>
+                  <th className="px-4 py-3">Tanggal</th>
+                  <th className="px-4 py-3">Detail</th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-white/5">
+                {filtered.map((order) => (
+                  <tr key={order.id}>
+                    <td className="px-4 py-4 font-mono text-xs text-gold">
+                      {order.order_number}
+                    </td>
+                    <td className="px-4 py-4">
+                      <p className="font-semibold">{order.customer_name}</p>
+                      <p className="text-xs text-slate-500">
+                        {order.roblox_username || order.whatsapp}
+                      </p>
+                    </td>
+                    <td className="px-4 py-4 font-semibold">
+                      {formatIDR(order.total)}
+                    </td>
+                    <td className="px-4 py-4">
+                      <PaymentBadge status={order.payment_status} />
+                    </td>
+                    <td className="px-4 py-4">
+                      <OrderBadge status={order.order_status} />
+                    </td>
+                    <td className="px-4 py-4 text-xs text-slate-500">
+                      {formatDateID(order.created_at)}
+                    </td>
+                    <td className="px-4 py-4">
+                      <button
+                        onClick={() => setSelected(order)}
+                        className="btn-ghost !p-2"
+                        title="Lihat detail"
+                      >
+                        <Eye className="h-4 w-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <Modal
+        open={!!selected}
+        onClose={() => setSelected(null)}
+        title="Detail Pesanan"
+        wide
+      >
+        {selected && (
+          <div className="space-y-5">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <p className="text-xs text-slate-500">Nomor Pesanan</p>
+                <p className="font-mono font-bold text-gold">
+                  {selected.order_number}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Nama Pembeli</p>
+                <p className="font-semibold">{selected.customer_name}</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Username Roblox</p>
+                <p>{selected.roblox_username || "—"}</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">WhatsApp</p>
+                <p>{selected.whatsapp}</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Metode Pembayaran</p>
+                <p>{selected.payment_method}</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Total Pembayaran</p>
+                <p className="font-bold text-gold">
+                  {formatIDR(selected.total)}
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="mb-3 font-bold">Daftar Produk</h3>
+              <div className="space-y-2">
+                {selected.order_items?.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex justify-between gap-3 rounded-xl bg-white/5 p-3 text-sm"
+                  >
+                    <span>
+                      {item.product_name} × {item.quantity}
+                    </span>
+                    <span className="font-semibold">
+                      {formatIDR(item.subtotal)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <label className="label">Status Pembayaran</label>
+                <select
+                  className="input"
+                  value={selected.payment_status}
+                  onChange={(e) =>
+                    setSelected({
+                      ...selected,
+                      payment_status: e.target.value as Order["payment_status"],
+                    })
+                  }
+                >
+                  <option value="pending">Menunggu</option>
+                  <option value="verified">Terverifikasi</option>
+                  <option value="rejected">Ditolak</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="label">Status Pesanan</label>
+                <select
+                  className="input"
+                  value={selected.order_status}
+                  onChange={(e) =>
+                    setSelected({
+                      ...selected,
+                      order_status: e.target.value as Order["order_status"],
+                    })
+                  }
+                >
+                  <option value="pending">Menunggu</option>
+                  <option value="processing">Diproses</option>
+                  <option value="completed">Selesai</option>
+                  <option value="cancelled">Dibatalkan</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setSelected(null)}
+                className="btn-ghost"
+              >
+                Tutup
+              </button>
+              <button
+                disabled={saving}
+                onClick={() =>
+                  updateOrder(selected.id, {
+                    payment_status: selected.payment_status,
+                    order_status: selected.order_status,
+                  })
+                }
+                className="btn-gold"
+              >
+                {saving ? "Menyimpan..." : "Simpan Perubahan"}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
