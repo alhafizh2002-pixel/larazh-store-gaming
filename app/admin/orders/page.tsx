@@ -39,22 +39,45 @@ export default function AdminOrders() {
     id: string,
     values: Partial<Order>
   ) => {
+    const currentOrder = orders?.find((order) => order.id === id);
+
+    if (!currentOrder) {
+      push("Pesanan tidak ditemukan.", "error");
+      return;
+    }
+
+    if (
+      values.payment_status === "verified" &&
+      currentOrder.payment_status !== "verified"
+    ) {
+      const confirmed = window.confirm(
+        "Pastikan pembayaran sudah benar-benar masuk dan nominalnya sesuai. Verifikasi pembayaran sekarang?"
+      );
+
+      if (!confirmed) return;
+    }
+
     setSaving(true);
 
-    const { error } = await supabase
-      .from("orders")
-      .update(values)
-      .eq("id", id);
+    try {
+      const { error } = await supabase
+        .from("orders")
+        .update(values)
+        .eq("id", id);
 
-    if (error) {
-      push("Gagal memperbarui pesanan.", "error");
-    } else {
+      if (error) {
+        push("Gagal memperbarui pesanan.", "error");
+        return;
+      }
+
       push("Status pesanan berhasil diperbarui.");
       setSelected(null);
       await load();
+    } catch {
+      push("Terjadi kesalahan. Silakan coba lagi.", "error");
+    } finally {
+      setSaving(false);
     }
-
-    setSaving(false);
   };
 
   const filtered = (orders ?? []).filter((order) => {
@@ -182,22 +205,27 @@ export default function AdminOrders() {
                   {selected.order_number}
                 </p>
               </div>
+
               <div>
                 <p className="text-xs text-slate-500">Nama Pembeli</p>
                 <p className="font-semibold">{selected.customer_name}</p>
               </div>
+
               <div>
                 <p className="text-xs text-slate-500">Username Roblox</p>
                 <p>{selected.roblox_username || "—"}</p>
               </div>
+
               <div>
                 <p className="text-xs text-slate-500">WhatsApp</p>
                 <p>{selected.whatsapp}</p>
               </div>
+
               <div>
                 <p className="text-xs text-slate-500">Metode Pembayaran</p>
                 <p>{selected.payment_method}</p>
               </div>
+
               <div>
                 <p className="text-xs text-slate-500">Total Pembayaran</p>
                 <p className="font-bold text-gold">
@@ -271,6 +299,7 @@ export default function AdminOrders() {
               >
                 Tutup
               </button>
+
               <button
                 disabled={saving}
                 onClick={() =>
