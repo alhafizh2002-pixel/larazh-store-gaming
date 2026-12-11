@@ -60,12 +60,17 @@ export default function AdminOrders() {
     setSaving(true);
 
     try {
-      const { error } = await supabase
-        .from("orders")
-        .update(values)
-        .eq("id", id);
+      const { error } = await supabase.rpc(
+        "admin_update_order_status",
+        {
+          p_order_id: id,
+          p_payment_status: values.payment_status,
+          p_order_status: values.order_status,
+        }
+      );
 
       if (error) {
+        console.error("Update order failed:", error);
         push("Gagal memperbarui pesanan.", "error");
         return;
       }
@@ -73,7 +78,8 @@ export default function AdminOrders() {
       push("Status pesanan berhasil diperbarui.");
       setSelected(null);
       await load();
-    } catch {
+    } catch (error) {
+      console.error("Update order error:", error);
       push("Terjadi kesalahan. Silakan coba lagi.", "error");
     } finally {
       setSaving(false);
