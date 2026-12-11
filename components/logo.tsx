@@ -1,12 +1,18 @@
-
 import Link from "next/link";
-import { Gamepad2 } from "lucide-react";
+import Image from "next/image";
 
 export default function Logo() {
   return (
     <Link href="/" className="group flex items-center gap-2.5">
-      <div className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-gold-light via-gold to-gold-dark shadow-lg shadow-gold/25 transition group-hover:scale-105">
-        <Gamepad2 className="h-5 w-5 text-ink-900" strokeWidth={2.5} />
+      <div className="h-10 w-10 overflow-hidden rounded-xl bg-white/5 transition group-hover:scale-105">
+        <Image
+          src="/logo.jpeg"
+          alt="Logo LARAZH STORE GAMING"
+          width={40}
+          height={40}
+          className="h-full w-full object-contain"
+          priority
+        />
       </div>
       <div className="leading-none">
         <span className="bg-gradient-to-r from-gold-light to-gold bg-clip-text font-display text-lg font-extrabold tracking-wide text-transparent">
