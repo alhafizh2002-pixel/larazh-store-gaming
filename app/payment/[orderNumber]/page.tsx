@@ -30,47 +30,91 @@ const METHOD_LABEL: Record<string, string> = {
 };
 
 export default function PaymentPage() {
-  const { orderNumber } = useParams() as { orderNumber: string };
+  const { orderNumber } = useParams() as {
+    orderNumber: string;
+  };
+
   const { settings } = useSettings();
   const { push } = useToast();
 
   const [status, setStatus] = useState<PublicOrderStatus | null>(null);
   const [summary, setSummary] = useState<LastOrderSummary | null>(null);
+  const [authorized, setAuthorized] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [statusError, setStatusError] = useState(false);
 
   const loadStatus = useCallback(async () => {
-    const { data } = await supabase
-      .from("order_status_public")
-      .select("*")
-      .eq("order_number", orderNumber)
-      .single();
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("larazh_last_order") || "null"
+      ) as LastOrderSummary | null;
 
-    if (data) setStatus(data);
+      if (
+        !saved ||
+        saved.order_number !== orderNumber ||
+        typeof saved.tracking_token !== "string" ||
+        saved.tracking_token.length < 20
+      ) {
+        setSummary(null);
+        setStatus(null);
+        setAuthorized(false);
+        setChecking(false);
+        return;
+      }
+
+      const { data, error } = await supabase.rpc("get_order_status", {
+        p_order_number: orderNumber,
+        p_tracking_token: saved.tracking_token
+      });
+
+      if (error) {
+        console.error("Gagal memeriksa status pesanan.");
+        setStatusError(true);
+        setChecking(false);
+        return;
+      }
+
+      const result = Array.isArray(data) ? data[0] : data;
+
+      if (!result) {
+        setSummary(null);
+        setStatus(null);
+        setAuthorized(false);
+        setChecking(false);
+        return;
+      }
+
+      setSummary(saved);
+      setStatus(result as PublicOrderStatus);
+      setAuthorized(true);
+      setStatusError(false);
+      setChecking(false);
+    } catch {
+      setStatusError(true);
+      setChecking(false);
+    }
   }, [orderNumber]);
 
   useEffect(() => {
-    try {
-      setSummary(
-        JSON.parse(localStorage.getItem("larazh_last_order") || "null")
-      );
-    } catch {}
-
     loadStatus();
 
-    const t = setInterval(loadStatus, 8000);
-    return () => clearInterval(t);
+    const interval = setInterval(loadStatus, 8000);
+
+    return () => clearInterval(interval);
   }, [loadStatus]);
 
   const copy = (text: string) => {
     navigator.clipboard
       .writeText(text)
-      .then(() => push("Nomor berhasil disalin!"));
+      .then(() => push("Nomor berhasil disalin!"))
+      .catch(() => push("Gagal menyalin nomor.", "error"));
   };
 
   const total = status?.total ?? summary?.total ?? 0;
   const method = summary?.payment_method ?? "QRIS";
 
   const accounts = (settings?.payment_accounts ?? []).filter(
-    (a) => a.method === method
+    (account) => account.method === method
   );
 
   const waPlaceholder =
@@ -92,8 +136,8 @@ export default function PaymentPage() {
         "",
         "📦 *Detail Pesanan:*",
         ...summary.items.map(
-          (i) =>
-            `• ${i.product_name} ×${i.quantity} — ${formatIDR(i.subtotal)}`
+          (item) =>
+            `• ${item.product_name} ×${item.quantity} — ${formatIDR(item.subtotal)}`
         ),
         "",
         `💰 *Total: ${formatIDR(summary.total)}*`,
@@ -102,13 +146,61 @@ export default function PaymentPage() {
       ]
         .filter(Boolean)
         .join("\n")
-    : `Halo! Saya ingin konfirmasi pesanan nomor ${orderNumber}.`;
+    : "";
 
   const statusIcon = {
     pending: <Clock className="h-6 w-6 text-amber-400" />,
     verified: <CheckCircle2 className="h-6 w-6 text-emerald-400" />,
     rejected: <XCircle className="h-6 w-6 text-red-400" />
   };
+
+  if (checking) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-24 text-center">
+        <RefreshCw className="mx-auto h-8 w-8 animate-spin text-gold" />
+        <p className="mt-4 text-slate-300">
+          Memeriksa keamanan pesanan...
+        </p>
+      </div>
+    );
+  }
+
+  if (!authorized || !summary || !status) {
+    return (
+      <div className="mx-auto max-w-3xl px-4 py-24 text-center">
+        <AlertTriangle className="mx-auto h-12 w-12 text-amber-400" />
+
+        <h1 className="mt-5 font-display text-2xl font-bold">
+          Pesanan tidak dapat diakses
+        </h1>
+
+        <p className="mt-3 text-sm leading-relaxed text-slate-400">
+          {statusError
+            ? "Gagal menghubungi server. Periksa koneksi internet lalu coba lagi."
+            : "Token pelacakan tidak ditemukan atau tidak cocok. Buka halaman ini menggunakan perangkat dan browser yang digunakan saat checkout."}
+        </p>
+
+        <button
+          onClick={() => {
+            setChecking(true);
+            setStatusError(false);
+            loadStatus();
+          }}
+          className="btn-gold mx-auto mt-6 inline-flex"
+        >
+          <RefreshCw className="h-4 w-4" />
+          Coba Lagi
+        </button>
+
+        <Link
+          href="/products"
+          className="btn-ghost mx-auto mt-3 inline-flex"
+        >
+          Kembali ke Katalog
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6">
@@ -120,24 +212,20 @@ export default function PaymentPage() {
         </h1>
 
         <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-sm text-slate-400">
-          {status && (
-            <>
-              <PaymentBadge status={status.payment_status} />
-              <span>•</span>
-              <span>{formatDateID(status.created_at)}</span>
-            </>
-          )}
+          <PaymentBadge status={status.payment_status} />
+          <span>•</span>
+          <span>{formatDateID(status.created_at)}</span>
         </div>
 
         <div className="mt-6 flex items-center justify-center gap-2">
           {statusIcon[
-            (status?.payment_status ?? "pending") as keyof typeof statusIcon
+            (status.payment_status ?? "pending") as keyof typeof statusIcon
           ]}
 
           <p className="text-sm text-slate-300">
-            {status?.payment_status === "verified"
+            {status.payment_status === "verified"
               ? "Pembayaran terverifikasi! Pesananmu sedang diproses."
-              : status?.payment_status === "rejected"
+              : status.payment_status === "rejected"
               ? "Pembayaran ditolak. Silakan hubungi admin via WhatsApp untuk bantuan."
               : "Menunggu pembayaran & verifikasi admin. Pesanan belum dianggap lunas."}
           </p>
@@ -173,21 +261,17 @@ export default function PaymentPage() {
           </h3>
 
           <div className="mt-2 flex flex-col gap-1.5 text-sm">
-            {summary?.items.map((i, idx) => (
+            {summary.items.map((item, index) => (
               <div
-                key={idx}
+                key={index}
                 className="flex justify-between gap-2 text-slate-400"
               >
                 <span>
-                  {i.product_name} ×{i.quantity}
+                  {item.product_name} ×{item.quantity}
                 </span>
-                <span>{formatIDR(i.subtotal)}</span>
+                <span>{formatIDR(item.subtotal)}</span>
               </div>
-            )) ?? (
-              <p className="text-slate-500">
-                Detail item tersedia di pesanan WhatsApp.
-              </p>
-            )}
+            ))}
           </div>
         </div>
 
@@ -211,8 +295,8 @@ export default function PaymentPage() {
             )}
           </h2>
 
-          {method === "QRIS" && (
-            settings?.qris_image_url ? (
+          {method === "QRIS" &&
+            (settings?.qris_image_url ? (
               <div className="mt-4">
                 <img
                   src={settings.qris_image_url}
@@ -235,8 +319,7 @@ export default function PaymentPage() {
                 QRIS belum diunggah oleh admin. Silakan pilih metode lain
                 atau hubungi admin.
               </div>
-            )
-          )}
+            ))}
 
           {method !== "QRIS" && (
             <div className="mt-4 flex flex-col gap-3">
@@ -248,22 +331,22 @@ export default function PaymentPage() {
                 </div>
               )}
 
-              {accounts.map((a, idx) => (
+              {accounts.map((account, index) => (
                 <div
-                  key={idx}
+                  key={index}
                   className="rounded-xl border border-white/10 bg-ink-700 p-3.5"
                 >
                   <p className="text-xs text-slate-400">
-                    {a.account_name}
+                    {account.account_name}
                   </p>
 
                   <div className="mt-1 flex items-center justify-between gap-2">
                     <p className="font-mono text-base font-bold tracking-wider text-slate-100">
-                      {a.account_number}
+                      {account.account_number}
                     </p>
 
                     <button
-                      onClick={() => copy(a.account_number)}
+                      onClick={() => copy(account.account_number)}
                       className="btn-gold !px-3 !py-1.5 text-xs"
                     >
                       <Copy className="h-3.5 w-3.5" />

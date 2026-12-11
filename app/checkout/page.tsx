@@ -137,8 +137,15 @@ export default function CheckoutPage() {
         throw new Error(data.error || "Gagal membuat pesanan.");
       }
 
+      if (!data.tracking_token || !data.order_number) {
+        throw new Error(
+          "Token pelacakan tidak diterima. Hubungi admin sebelum mencoba checkout ulang."
+        );
+      }
+
       const summary: LastOrderSummary = {
         order_number: data.order_number,
+        tracking_token: data.tracking_token,
         total: data.total,
         customer_name: form.customer_name.trim(),
         roblox_username: form.roblox_username.trim(),
@@ -154,8 +161,13 @@ export default function CheckoutPage() {
 
       clear();
       router.push(`/payment/${data.order_number}`);
-    } catch (err: any) {
-      push(err.message ?? "Terjadi kesalahan. Coba lagi.", "error");
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Terjadi kesalahan. Coba lagi.";
+
+      push(message, "error");
       setLoading(false);
     }
   };
