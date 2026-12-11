@@ -3,7 +3,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import {
+  Turnstile,
+  type TurnstileInstance
+} from "@marsidev/react-turnstile";
 import {
   Landmark,
   PackageOpen,
@@ -18,6 +22,9 @@ import { formatIDR, waDigits } from "@/lib/utils";
 import type { LastOrderSummary } from "@/lib/types";
 
 type PaymentMethod = "QRIS" | "DANA" | "TRANSFER";
+
+const TURNSTILE_SITE_KEY =
+  process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 
 const METHODS = [
   {
@@ -45,6 +52,9 @@ export default function CheckoutPage() {
   const { push } = useToast();
   const router = useRouter();
 
+  const turnstileRef = useRef<TurnstileInstance | null>(null);
+
+  const [captchaToken, setCaptchaToken] = useState("");
   const [form, setForm] = useState<{
     customer_name: string;
     roblox_username: string;
@@ -107,6 +117,11 @@ export default function CheckoutPage() {
 
     if (!validate()) return;
 
+    if (!captchaToken) {
+      push("Selesaikan verifikasi keamanan terlebih dahulu.", "error");
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -123,6 +138,7 @@ export default function CheckoutPage() {
             roblox_username: form.roblox_username.trim(),
             whatsapp: waDigits(form.whatsapp),
             payment_method: form.payment_method,
+            captcha_token: captchaToken,
             items: items.map((i) => ({
               product_id: i.product_id,
               quantity: i.qty
@@ -166,6 +182,9 @@ export default function CheckoutPage() {
         err instanceof Error
           ? err.message
           : "Terjadi kesalahan. Coba lagi.";
+
+      setCaptchaToken("");
+      turnstileRef.current?.reset();
 
       push(message, "error");
       setLoading(false);
@@ -348,9 +367,48 @@ export default function CheckoutPage() {
             <span className="text-gold">{formatIDR(subtotal)}</span>
           </div>
 
+          <div className="mt-6 rounded-xl border border-white/10 bg-white/5 p-4">
+            <p className="mb-3 text-sm font-semibold">
+              Verifikasi Keamanan
+            </p>
+
+            {TURNSTILE_SITE_KEY ? (
+              <Turnstile
+                ref={turnstileRef}
+                siteKey={TURNSTILE_SITE_KEY}
+                options={{
+                  theme: "dark",
+                  language: "id",
+                  refreshExpired: "auto"
+                }}
+                onSuccess={(token) => setCaptchaToken(token)}
+                onExpire={() => setCaptchaToken("")}
+                onError={() => {
+                  setCaptchaToken("");
+                  push(
+                    "Verifikasi keamanan gagal. Periksa koneksi lalu coba lagi.",
+                    "error"
+                  );
+                }}
+              />
+            ) : (
+              <p className="text-xs text-red-400">
+                Konfigurasi verifikasi keamanan belum tersedia.
+              </p>
+            )}
+
+            <p className="mt-2 text-xs text-slate-500">
+              Selesaikan verifikasi sebelum membuat pesanan.
+            </p>
+          </div>
+
           <button
             type="submit"
-            disabled={loading}
+            disabled={
+              loading ||
+              !captchaToken ||
+              !TURNSTILE_SITE_KEY
+            }
             className="btn-gold mt-6 w-full disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loading ? (
