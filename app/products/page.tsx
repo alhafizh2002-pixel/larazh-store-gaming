@@ -7,10 +7,12 @@ export const metadata = {
     "Temukan berbagai produk dan layanan gaming di LARAZH STORE GAMING.",
 };
 
-export default function ProductsPage({
+export default async function ProductsPage({
   searchParams,
 }: {
-  searchParams: { cat?: string };
+  searchParams: Promise<{ cat?: string }>;
 }) {
-  return <Catalog initialCat={searchParams.cat || "all"} />;
+  const params = await searchParams;
+
+  return <Catalog initialCat={params.cat || "all"} />;
 }
