@@ -27,6 +27,12 @@ export default function Catalog({ initialCat }: { initialCat: string }) {
   const [sort, setSort] = useState("terbaru");
   const [onlyStock, setOnlyStock] = useState(false);
 
+  // Sinkronkan kategori dengan URL
+  useEffect(() => {
+    setCat(initialCat);
+  }, [initialCat]);
+
+  // Memuat produk dan kategori dari Supabase
   useEffect(() => {
     let active = true;
 
