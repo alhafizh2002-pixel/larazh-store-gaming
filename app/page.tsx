@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   Coins, Fish, Headphones, Package, Quote, Receipt, Rocket, ShieldCheck,
-  ShoppingBag, Star, Tags, Zap,
+  ShoppingBag, Star, Tags, Zap, Store, AlertTriangle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import ProductCard from "@/components/product-card";
@@ -29,14 +29,62 @@ const ADVANTAGES = [
 export default function HomePage() {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [testimonials, setTestimonials] = useState<Testimonial[] | null>(null);
+  const [storeOpen, setStoreOpen] = useState(false);
+  const [checkingStore, setCheckingStore] = useState(true);
 
   useEffect(() => {
-    supabase.from("products").select("*, categories(name,slug)").eq("is_active", true)
-      .order("sold", { ascending: false }).limit(8)
-      .then(({ data }) => setProducts((data as Product[]) ?? []));
-    supabase.from("testimonials").select("*").eq("is_visible", true)
-      .order("created_at", { ascending: false }).limit(6)
-      .then(({ data }) => setTestimonials((data as Testimonial[]) ?? []));
+    let active = true;
+
+    supabase
+      .from("products")
+      .select("*, categories(name,slug)")
+      .eq("is_active", true)
+      .order("sold", { ascending: false })
+      .limit(8)
+      .then(({ data }) => {
+        if (active) setProducts((data as Product[]) ?? []);
+      });
+
+    supabase
+      .from("testimonials")
+      .select("*")
+      .eq("is_visible", true)
+      .order("created_at", { ascending: false })
+      .limit(6)
+      .then(({ data }) => {
+        if (active) setTestimonials((data as Testimonial[]) ?? []);
+      });
+
+    async function loadStoreStatus() {
+      try {
+        const { data, error } = await supabase
+          .from("store_settings")
+          .select("is_store_open")
+          .eq("id", 1)
+          .single();
+
+        if (!active) return;
+
+        if (error) {
+          console.error("Gagal memuat status toko:", error);
+          setStoreOpen(false);
+          return;
+        }
+
+        setStoreOpen(data?.is_store_open === true);
+      } catch (error) {
+        console.error("Kesalahan memuat status toko:", error);
+        if (active) setStoreOpen(false);
+      } finally {
+        if (active) setCheckingStore(false);
+      }
+    }
+
+    loadStoreStatus();
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (
@@ -91,6 +139,32 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* ===== STORE STATUS ===== */}
+      <section className="mx-auto max-w-7xl px-4 pt-6 sm:px-6">
+        {checkingStore ? (
+          <div className="glass flex items-center gap-3 rounded-2xl p-4 text-sm text-slate-300">
+            <Spinner />
+            Memeriksa status operasional toko...
+          </div>
+        ) : storeOpen ? (
+          <div className="flex items-center gap-3 rounded-2xl border border-green-500/20 bg-green-500/10 p-4">
+            <Store className="h-5 w-5 text-green-400" />
+            <div>
+              <p className="text-sm font-bold text-green-400">TOKO SEDANG BUKA</p>
+              <p className="text-xs text-slate-300">Silakan pilih produk dan lakukan pemesanan.</p>
+            </div>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3 rounded-2xl border border-red-500/20 bg-red-500/10 p-4">
+            <AlertTriangle className="h-5 w-5 text-red-400" />
+            <div>
+              <p className="text-sm font-bold text-red-400">TOKO SEDANG TUTUP</p>
+              <p className="text-xs text-slate-300">Produk tetap dapat dilihat, tetapi pemesanan sementara tidak tersedia.</p>
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* ===== CATEGORIES ===== */}
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
         <h2 className="section-title">Kategori Produk</h2>
@@ -122,7 +196,13 @@ export default function HomePage() {
           ) : products.length === 0 ? (
             <p className="col-span-full py-10 text-center text-slate-400">Belum ada produk. Admin dapat menambahkannya di dashboard.</p>
           ) : (
-            products.map((p) => <ProductCard key={p.id} p={p} />)
+            products.map((p) => (
+              <ProductCard
+                key={p.id}
+                p={p}
+                storeOpen={storeOpen && !checkingStore}
+              />
+            ))
           )}
         </div>
       </section>
@@ -143,7 +223,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ===== TESTIMONIALS (only real, admin-submitted) ===== */}
+      {/* ===== TESTIMONIALS ===== */}
       <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
         <h2 className="section-title text-center">Testimoni Pelanggan</h2>
         <p className="section-sub text-center">Hanya menampilkan ulasan asli yang diverifikasi admin.</p>

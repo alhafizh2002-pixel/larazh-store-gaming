@@ -3,19 +3,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Turnstile,
   type TurnstileInstance
 } from "@marsidev/react-turnstile";
 import {
+  AlertTriangle,
   Landmark,
   PackageOpen,
   QrCode,
   Smartphone,
+  Store,
   Wallet
 } from "lucide-react";
-import { SUPABASE_ANON_KEY, SUPABASE_URL } from "@/lib/supabase";
+import { SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from "@/lib/supabase";
 import { useCart, useToast } from "@/components/providers";
 import { Spinner } from "@/components/ui";
 import { formatIDR, waDigits } from "@/lib/utils";
@@ -55,6 +57,9 @@ export default function CheckoutPage() {
   const turnstileRef = useRef<TurnstileInstance | null>(null);
 
   const [captchaToken, setCaptchaToken] = useState("");
+  const [storeOpen, setStoreOpen] = useState<boolean | null>(null);
+  const [checkingStore, setCheckingStore] = useState(true);
+
   const [form, setForm] = useState<{
     customer_name: string;
     roblox_username: string;
@@ -69,6 +74,37 @@ export default function CheckoutPage() {
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    async function checkStore() {
+      setCheckingStore(true);
+
+      const { data, error } = await supabase
+        .from("store_settings")
+        .select("is_store_open")
+        .eq("id", 1)
+        .single();
+
+      if (!active) return;
+
+      if (error || !data) {
+        console.error("Gagal memeriksa status toko:", error);
+        setStoreOpen(false);
+      } else {
+        setStoreOpen(data.is_store_open === true);
+      }
+
+      setCheckingStore(false);
+    }
+
+    checkStore();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   if (items.length === 0 && !loading) {
     return (
@@ -115,6 +151,14 @@ export default function CheckoutPage() {
   const submit = async (ev: React.FormEvent) => {
     ev.preventDefault();
 
+    if (checkingStore || storeOpen !== true) {
+      push(
+        "Mohon maaf, toko sedang tutup atau status toko belum dapat diperiksa.",
+        "error"
+      );
+      return;
+    }
+
     if (!validate()) return;
 
     if (!captchaToken) {
@@ -125,6 +169,26 @@ export default function CheckoutPage() {
     setLoading(true);
 
     try {
+      // Periksa ulang status toko sebelum mengirim pesanan.
+      const { data: currentStore, error: storeError } = await supabase
+        .from("store_settings")
+        .select("is_store_open")
+        .eq("id", 1)
+        .single();
+
+      if (storeError || !currentStore) {
+        throw new Error(
+          "Status toko tidak dapat diperiksa. Silakan coba lagi."
+        );
+      }
+
+      if (currentStore.is_store_open !== true) {
+        setStoreOpen(false);
+        throw new Error(
+          "Mohon maaf, LARAZH STORE GAMING sedang tutup. Pemesanan sementara tidak tersedia."
+        );
+      }
+
       const res = await fetch(
         `${SUPABASE_URL}/functions/v1/create-order`,
         {
@@ -197,6 +261,37 @@ export default function CheckoutPage() {
       <p className="section-sub">
         Masukkan Display Name, Username Roblox, dan nomor WhatsApp untuk melanjutkan pesanan.
       </p>
+
+      {checkingStore ? (
+        <div className="glass mt-6 flex items-center gap-3 rounded-2xl p-4 text-sm text-slate-300">
+          <Spinner />
+          Memeriksa status operasional toko...
+        </div>
+      ) : storeOpen ? (
+        <div className="mt-6 flex items-center gap-3 rounded-2xl border border-green-500/20 bg-green-500/10 p-4">
+          <Store className="h-5 w-5 text-green-400" />
+          <div>
+            <p className="text-sm font-bold text-green-400">
+              TOKO SEDANG BUKA
+            </p>
+            <p className="text-xs text-slate-300">
+              Silakan lanjutkan pemesanan.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-6 flex items-center gap-3 rounded-2xl border border-red-500/20 bg-red-500/10 p-4">
+          <AlertTriangle className="h-5 w-5 text-red-400" />
+          <div>
+            <p className="text-sm font-bold text-red-400">
+              TOKO SEDANG TUTUP
+            </p>
+            <p className="text-xs text-slate-300">
+              Maaf, pemesanan sementara tidak tersedia. Silakan kembali lagi nanti.
+            </p>
+          </div>
+        </div>
+      )}
 
       <form
         onSubmit={submit}
@@ -406,6 +501,8 @@ export default function CheckoutPage() {
             type="submit"
             disabled={
               loading ||
+              checkingStore ||
+              storeOpen !== true ||
               !captchaToken ||
               !TURNSTILE_SITE_KEY
             }
@@ -416,6 +513,11 @@ export default function CheckoutPage() {
                 <Spinner />
                 Memproses...
               </>
+            ) : storeOpen !== true ? (
+              <>
+                <Store className="h-4 w-4" />
+                Toko Sedang Tutup
+              </>
             ) : (
               <>
                 <Wallet className="h-4 w-4" />
@@ -425,7 +527,9 @@ export default function CheckoutPage() {
           </button>
 
           <p className="mt-3 text-center text-xs text-slate-500">
-            Kamu akan diarahkan ke halaman pembayaran.
+            {storeOpen === true
+              ? "Kamu akan diarahkan ke halaman pembayaran."
+              : "Pemesanan tersedia kembali setelah toko dibuka."}
           </p>
         </div>
       </form>

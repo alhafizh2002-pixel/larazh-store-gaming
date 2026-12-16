@@ -2,7 +2,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, Save, Trash2 } from "lucide-react";
+import {
+  Plus,
+  Save,
+  Trash2,
+  Store,
+  Power,
+  AlertTriangle,
+  CheckCircle2,
+} from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Spinner } from "@/components/ui";
 import { useToast } from "@/components/providers";
@@ -15,6 +23,8 @@ export default function AdminSettings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [storeOpen, setStoreOpen] = useState(true);
+  const [changingStatus, setChangingStatus] = useState(false);
 
   const [form, setForm] = useState({
     store_name: "",
@@ -31,32 +41,87 @@ export default function AdminSettings() {
   });
 
   useEffect(() => {
-    supabase
-      .from("store_settings")
-      .select("*")
-      .eq("id", 1)
-      .single()
-      .then(({ data }) => {
-        if (data) {
-          setForm({
-            store_name: data.store_name ?? "",
-            store_description: data.store_description ?? "",
-            whatsapp_number: data.whatsapp_number ?? "",
-            qris_image_url: data.qris_image_url,
-            payment_accounts: data.payment_accounts ?? [],
-            socials: {
-              instagram: "",
-              tiktok: "",
-              discord: "",
-              youtube: "",
-              ...(data.socials ?? {}),
-            },
-          });
-        }
+    const loadSettings = async () => {
+      const { data, error } = await supabase
+        .from("store_settings")
+        .select("*")
+        .eq("id", 1)
+        .single();
 
-        setLoading(false);
-      });
-  }, []);
+      if (error) {
+        push("Gagal memuat pengaturan toko.", "error");
+      }
+
+      if (data) {
+        setStoreOpen(data.is_store_open ?? true);
+
+        setForm({
+          store_name: data.store_name ?? "",
+          store_description: data.store_description ?? "",
+          whatsapp_number: data.whatsapp_number ?? "",
+          qris_image_url: data.qris_image_url,
+          payment_accounts: data.payment_accounts ?? [],
+          socials: {
+            instagram: "",
+            tiktok: "",
+            discord: "",
+            youtube: "",
+            ...(data.socials ?? {}),
+          },
+        });
+      }
+
+      setLoading(false);
+    };
+
+    loadSettings();
+  }, [push]);
+
+  const toggleStore = async () => {
+    const nextStatus = !storeOpen;
+
+    if (
+      !nextStatus &&
+      !window.confirm(
+        "Yakin ingin MENUTUP toko? Pelanggan tidak akan bisa melakukan pembelian."
+      )
+    ) {
+      return;
+    }
+
+    if (
+      nextStatus &&
+      !window.confirm("Yakin ingin MEMBUKA kembali toko?")
+    ) {
+      return;
+    }
+
+    setChangingStatus(true);
+
+    const { error } = await supabase
+      .from("store_settings")
+      .update({
+        is_store_open: nextStatus,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", 1);
+
+    setChangingStatus(false);
+
+    if (error) {
+      push("Gagal mengubah status toko.", "error");
+      return;
+    }
+
+    setStoreOpen(nextStatus);
+
+    push(
+      nextStatus
+        ? "Toko berhasil dibuka kembali."
+        : "Toko berhasil ditutup.",
+      "success"
+    );
+  };
 
   const uploadQris = async (file: File) => {
     setUploading(true);
@@ -74,6 +139,7 @@ export default function AdminSettings() {
           .from("settings")
           .getPublicUrl(path).data.publicUrl,
       }));
+      push("QRIS berhasil diunggah.");
     } else {
       push("Gagal mengunggah QRIS.", "error");
     }
@@ -132,8 +198,71 @@ export default function AdminSettings() {
       <h1 className="section-title">Pengaturan Toko</h1>
 
       <p className="section-sub">
-        Identitas, kontak, QRIS, dan rekening pembayaran.
+        Identitas, kontak, QRIS, rekening pembayaran, dan operasional toko.
       </p>
+
+      {/* KONTROL OPERASIONAL TOKO */}
+      <div
+        className={`mt-6 rounded-2xl border p-6 ${
+          storeOpen
+            ? "border-emerald-500/30 bg-emerald-500/5"
+            : "border-red-500/30 bg-red-500/5"
+        }`}
+      >
+        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
+          <div>
+            <div className="flex items-center gap-2">
+              <Store className="h-5 w-5" />
+              <h2 className="font-display text-lg font-bold">
+                Kontrol Operasional Toko
+              </h2>
+            </div>
+
+            <div className="mt-3 flex items-center gap-2">
+              {storeOpen ? (
+                <>
+                  <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                  <span className="font-bold text-emerald-400">
+                    TOKO SEDANG BUKA
+                  </span>
+                </>
+              ) : (
+                <>
+                  <AlertTriangle className="h-5 w-5 text-red-400" />
+                  <span className="font-bold text-red-400">
+                    TOKO SEDANG TUTUP
+                  </span>
+                </>
+              )}
+            </div>
+
+            <p className="mt-2 max-w-lg text-sm text-slate-400">
+              {storeOpen
+                ? "Pelanggan dapat melihat dan melakukan pemesanan produk."
+                : "Toko sedang tidak menerima pesanan baru. Produk tetap tersimpan dan tidak dihapus."}
+            </p>
+          </div>
+
+          <button
+            onClick={toggleStore}
+            disabled={changingStatus}
+            className={`flex min-w-40 items-center justify-center gap-2 rounded-xl px-6 py-3 font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+              storeOpen
+                ? "bg-red-500 text-white hover:bg-red-600"
+                : "bg-emerald-500 text-white hover:bg-emerald-600"
+            }`}
+          >
+            {changingStatus ? (
+              <Spinner className="h-5 w-5" />
+            ) : (
+              <>
+                <Power className="h-5 w-5" />
+                {storeOpen ? "TUTUP TOKO" : "BUKA TOKO"}
+              </>
+            )}
+          </button>
+        </div>
+      </div>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <div className="glass rounded-2xl p-6">

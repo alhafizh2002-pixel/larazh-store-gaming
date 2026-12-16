@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   CalendarDays, ChevronRight, Minus, Package, Plus,
-  ShoppingCart, Tags, TrendingUp, Zap
+  ShoppingCart, Tags, TrendingUp, Zap, Store, AlertTriangle
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import ProductCard from "@/components/product-card";
@@ -24,39 +24,90 @@ export default function ProductDetailPage() {
   const [related, setRelated] = useState<Product[]>([]);
   const [qty, setQty] = useState(1);
   const [notFound, setNotFound] = useState(false);
+  const [storeOpen, setStoreOpen] = useState(false);
+  const [checkingStore, setCheckingStore] = useState(true);
 
   useEffect(() => {
-    setP(null);
-    setQty(1);
-    setNotFound(false);
+    let active = true;
 
-    supabase
-      .from("products")
-      .select("*, categories(name,slug)")
-      .eq("slug", slug)
-      .eq("is_active", true)
-      .single()
-      .then(async ({ data }) => {
-        if (!data) {
-          setNotFound(true);
+    async function loadStoreStatus() {
+      try {
+        const { data, error } = await supabase
+          .from("store_settings")
+          .select("is_store_open")
+          .eq("id", 1)
+          .single();
+
+        if (!active) return;
+
+        if (error) {
+          console.error("Gagal memuat status toko:", error);
+          setStoreOpen(false);
           return;
         }
 
-        const product = data as Product;
-        setP(product);
+        setStoreOpen(data?.is_store_open === true);
+      } catch (error) {
+        console.error("Kesalahan memuat status toko:", error);
+        if (active) setStoreOpen(false);
+      } finally {
+        if (active) setCheckingStore(false);
+      }
+    }
 
-        if (product.categories?.slug) {
-          const { data: rel } = await supabase
-            .from("products")
-            .select("*, categories(name,slug)")
-            .eq("is_active", true)
-            .eq("categories.slug", product.categories.slug)
-            .neq("id", product.id)
-            .limit(4);
+    loadStoreStatus();
 
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    setP(null);
+    setRelated([]);
+    setQty(1);
+    setNotFound(false);
+
+    async function loadProduct() {
+      const { data } = await supabase
+        .from("products")
+        .select("*, categories(name,slug)")
+        .eq("slug", slug)
+        .eq("is_active", true)
+        .single();
+
+      if (!active) return;
+
+      if (!data) {
+        setNotFound(true);
+        return;
+      }
+
+      const product = data as Product;
+      setP(product);
+
+      if (product.categories?.slug) {
+        const { data: rel } = await supabase
+          .from("products")
+          .select("*, categories(name,slug)")
+          .eq("is_active", true)
+          .eq("categories.slug", product.categories.slug)
+          .neq("id", product.id)
+          .limit(4);
+
+        if (active) {
           setRelated((rel as Product[]) ?? []);
         }
-      });
+      }
+    }
+
+    loadProduct();
+
+    return () => {
+      active = false;
+    };
   }, [slug]);
 
   if (notFound) {
@@ -83,6 +134,7 @@ export default function ProductDetailPage() {
 
   const price = effPrice(p);
   const out = p.stock < 1;
+  const purchaseDisabled = out || !storeOpen || checkingStore;
 
   const cartItem = {
     product_id: p.id,
@@ -166,6 +218,27 @@ export default function ProductDetailPage() {
             </div>
           </div>
 
+          {!checkingStore && (
+            storeOpen ? (
+              <div className="mt-5 flex items-center gap-2 rounded-xl border border-green-500/20 bg-green-500/10 p-3 text-sm text-green-400">
+                <Store className="h-4 w-4" />
+                Toko sedang buka. Silakan melakukan pemesanan.
+              </div>
+            ) : (
+              <div className="mt-5 flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 p-3 text-sm text-red-400">
+                <AlertTriangle className="h-4 w-4" />
+                Toko sedang tutup. Pemesanan sementara tidak tersedia.
+              </div>
+            )
+          )}
+
+          {checkingStore && (
+            <div className="mt-5 flex items-center gap-2 rounded-xl border border-white/10 bg-white/5 p-3 text-sm text-slate-400">
+              <Spinner />
+              Memeriksa status toko...
+            </div>
+          )}
+
           <div className="mt-7">
             <span className="label">Jumlah</span>
 
@@ -211,21 +284,21 @@ export default function ProductDetailPage() {
 
           <div className="mt-6 flex gap-3">
             <button
-              disabled={out}
+              disabled={purchaseDisabled}
               onClick={() => add(cartItem, qty)}
-              className="btn-ghost flex-1"
+              className="btn-ghost flex-1 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <ShoppingCart className="h-4 w-4" />
-              + Keranjang
+              {out ? "Stok Habis" : checkingStore ? "Memeriksa..." : !storeOpen ? "Toko Tutup" : "+ Keranjang"}
             </button>
 
             <button
-              disabled={out}
+              disabled={purchaseDisabled}
               onClick={() => {
                 add(cartItem, qty);
                 router.push("/checkout");
               }}
-              className="btn-gold flex-1"
+              className="btn-gold flex-1 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Zap className="h-4 w-4" />
               Beli Sekarang
@@ -251,7 +324,11 @@ export default function ProductDetailPage() {
 
           <div className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
             {related.map((r) => (
-              <ProductCard key={r.id} p={r} />
+              <ProductCard
+                key={r.id}
+                p={r}
+                storeOpen={storeOpen && !checkingStore}
+              />
             ))}
           </div>
         </section>

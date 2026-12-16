@@ -2,7 +2,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { PackageOpen, Search } from "lucide-react";
+import { PackageOpen, Search, Store, AlertTriangle } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import ProductCard from "@/components/product-card";
 import { Spinner } from "@/components/ui";
@@ -20,6 +20,7 @@ export default function Catalog({ initialCat }: { initialCat: string }) {
   const [products, setProducts] = useState<Product[] | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loadError, setLoadError] = useState("");
+  const [storeOpen, setStoreOpen] = useState<boolean | null>(null);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState(initialCat);
   const [min, setMin] = useState("");
@@ -27,12 +28,10 @@ export default function Catalog({ initialCat }: { initialCat: string }) {
   const [sort, setSort] = useState("terbaru");
   const [onlyStock, setOnlyStock] = useState(false);
 
-  // Sinkronkan kategori dengan URL
   useEffect(() => {
     setCat(initialCat);
   }, [initialCat]);
 
-  // Memuat produk dan kategori dari Supabase
   useEffect(() => {
     let active = true;
 
@@ -76,8 +75,27 @@ export default function Catalog({ initialCat }: { initialCat: string }) {
       }
     }
 
+    async function loadStoreStatus() {
+      const { data, error } = await supabase
+        .from("store_settings")
+        .select("is_store_open")
+        .eq("id", 1)
+        .single();
+
+      if (!active) return;
+
+      if (error) {
+        console.error("Gagal memuat status toko:", error);
+        setStoreOpen(false);
+        return;
+      }
+
+      setStoreOpen(data?.is_store_open === true);
+    }
+
     loadProducts();
     loadCategories();
+    loadStoreStatus();
 
     return () => {
       active = false;
@@ -140,6 +158,37 @@ export default function Catalog({ initialCat }: { initialCat: string }) {
       <p className="section-sub">
         Temukan Robux, item Fish It, dan jasa boosting terbaik.
       </p>
+
+      {storeOpen === null ? (
+        <div className="glass mt-6 flex items-center gap-3 rounded-2xl p-4 text-sm text-slate-300">
+          <Spinner />
+          Memeriksa status operasional toko...
+        </div>
+      ) : storeOpen ? (
+        <div className="mt-6 flex items-center gap-3 rounded-2xl border border-green-500/20 bg-green-500/10 p-4">
+          <Store className="h-5 w-5 text-green-400" />
+          <div>
+            <p className="text-sm font-bold text-green-400">
+              TOKO SEDANG BUKA
+            </p>
+            <p className="text-xs text-slate-300">
+              Silakan pilih produk dan lakukan pemesanan.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-6 flex items-center gap-3 rounded-2xl border border-red-500/20 bg-red-500/10 p-4">
+          <AlertTriangle className="h-5 w-5 text-red-400" />
+          <div>
+            <p className="text-sm font-bold text-red-400">
+              TOKO SEDANG TUTUP
+            </p>
+            <p className="text-xs text-slate-300">
+              Maaf, pemesanan sementara tidak tersedia. Silakan kembali lagi nanti.
+            </p>
+          </div>
+        </div>
+      )}
 
       <div className="glass mt-8 rounded-2xl p-4 sm:p-5">
         <div className="grid gap-3 md:grid-cols-[1fr_auto_auto_auto]">
@@ -244,7 +293,13 @@ export default function Catalog({ initialCat }: { initialCat: string }) {
             </p>
           </div>
         ) : (
-          filtered.map((p) => <ProductCard key={p.id} p={p} />)
+          filtered.map((p) => (
+            <ProductCard
+              key={p.id}
+              p={p}
+              storeOpen={storeOpen === true}
+            />
+          ))
         )}
       </div>
     </div>
