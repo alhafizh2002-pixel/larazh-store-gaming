@@ -75,6 +75,7 @@ export type PublicOrderStatus = {
   order_status: string;
   payment_status: string;
   created_at: string;
+  private_server_url: string | null;
 };
 
 export type Testimonial = {
