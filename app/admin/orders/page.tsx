@@ -24,6 +24,7 @@ export default function AdminOrders() {
       .order("created_at", { ascending: false });
 
     if (error) {
+      console.error("Gagal memuat pesanan:", error);
       push("Gagal memuat pesanan.", "error");
       setOrders([]);
       return;
@@ -38,6 +39,8 @@ export default function AdminOrders() {
 
   // Notifikasi pesanan baru secara real-time
   useEffect(() => {
+    console.log("Memulai koneksi notifikasi pesanan...");
+
     const channel = supabase
       .channel("admin-orders-notification")
       .on(
@@ -48,6 +51,8 @@ export default function AdminOrders() {
           table: "orders",
         },
         async (payload) => {
+          console.log("PESANAN BARU TERDETEKSI:", payload);
+
           const insertedOrder = payload.new as Order;
 
           const { data, error } = await supabase
@@ -79,8 +84,18 @@ export default function AdminOrders() {
         }
       )
       .subscribe((status) => {
+        console.log("STATUS REALTIME:", status);
+
         if (status === "CHANNEL_ERROR") {
           console.error("Koneksi notifikasi pesanan gagal.");
+        }
+
+        if (status === "TIMED_OUT") {
+          console.error("Koneksi Realtime mengalami timeout.");
+        }
+
+        if (status === "SUBSCRIBED") {
+          console.log("Notifikasi pesanan berhasil terhubung!");
         }
       });
 
@@ -89,10 +104,7 @@ export default function AdminOrders() {
     };
   }, [load, push]);
 
-  const updateOrder = async (
-    id: string,
-    values: Partial<Order>
-  ) => {
+  const updateOrder = async (id: string, values: Partial<Order>) => {
     const currentOrder = orders?.find((order) => order.id === id);
 
     if (!currentOrder) {
