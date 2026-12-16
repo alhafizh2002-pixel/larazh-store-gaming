@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
+  Gamepad2,
   Landmark,
   MessageCircle,
   QrCode,
@@ -38,9 +40,7 @@ const ORDER_STATUS_LABEL: Record<string, string> = {
 };
 
 export default function PaymentPage() {
-  const { orderNumber } = useParams() as {
-    orderNumber: string;
-  };
+  const { orderNumber } = useParams() as { orderNumber: string };
 
   const { settings } = useSettings();
   const { push } = useToast();
@@ -111,9 +111,7 @@ export default function PaymentPage() {
 
   useEffect(() => {
     loadStatus();
-
     const interval = setInterval(loadStatus, 8000);
-
     return () => clearInterval(interval);
   }, [loadStatus]);
 
@@ -163,7 +161,6 @@ export default function PaymentPage() {
       } else {
         push(error.message || "Gagal mengirim testimoni.", "error");
       }
-
       return;
     }
 
@@ -216,12 +213,30 @@ export default function PaymentPage() {
   const canReview =
     orderStatus === "completed" && paymentStatus === "verified";
 
+  const isProcessing = orderStatus === "processing";
+
+  const privateServerUrl = status?.private_server_url?.trim() ?? "";
+
+  const validPrivateServerUrl = (() => {
+    try {
+      const url = new URL(privateServerUrl);
+
+      return (
+        url.protocol === "https:" &&
+        (url.hostname === "roblox.com" ||
+          url.hostname.endsWith(".roblox.com"))
+      );
+    } catch {
+      return false;
+    }
+  })();
+
   const statusIcon =
     orderStatus === "completed" ? (
       <CheckCircle2 className="h-7 w-7 text-emerald-400" />
     ) : orderStatus === "cancelled" ? (
       <XCircle className="h-7 w-7 text-red-400" />
-    ) : orderStatus === "processing" ? (
+    ) : isProcessing ? (
       <RefreshCw className="h-7 w-7 animate-spin text-neon-blue" />
     ) : paymentStatus === "rejected" ? (
       <XCircle className="h-7 w-7 text-red-400" />
@@ -234,7 +249,7 @@ export default function PaymentPage() {
       ? "Pesananmu telah selesai. Terima kasih sudah berbelanja di LARAZH STORE GAMING!"
       : orderStatus === "cancelled"
       ? "Pesanan ini telah dibatalkan. Silakan hubungi admin jika membutuhkan bantuan."
-      : orderStatus === "processing"
+      : isProcessing
       ? "Pembayaran telah diverifikasi dan pesananmu sedang dikerjakan oleh admin."
       : paymentStatus === "rejected"
       ? "Pembayaran ditolak. Silakan hubungi admin via WhatsApp untuk bantuan."
@@ -257,17 +272,14 @@ export default function PaymentPage() {
     return (
       <div className="mx-auto max-w-3xl px-4 py-24 text-center">
         <AlertTriangle className="mx-auto h-12 w-12 text-amber-400" />
-
         <h1 className="mt-5 font-display text-2xl font-bold">
           Pesanan tidak dapat diakses
         </h1>
-
         <p className="mt-3 text-sm leading-relaxed text-slate-400">
           {statusError
             ? "Gagal menghubungi server. Periksa koneksi internet lalu coba lagi."
             : "Token pelacakan tidak ditemukan atau tidak cocok. Buka halaman ini menggunakan perangkat dan browser yang digunakan saat checkout."}
         </p>
-
         <button
           onClick={() => {
             setChecking(true);
@@ -279,11 +291,7 @@ export default function PaymentPage() {
           <RefreshCw className="h-4 w-4" />
           Coba Lagi
         </button>
-
-        <Link
-          href="/products"
-          className="btn-ghost mx-auto mt-3 inline-flex"
-        >
+        <Link href="/products" className="btn-ghost mx-auto mt-3 inline-flex">
           Kembali ke Katalog
         </Link>
       </div>
@@ -307,12 +315,10 @@ export default function PaymentPage() {
 
         <div className="mt-6 flex flex-col items-center justify-center gap-3">
           {statusIcon}
-
           <div>
             <p className="font-display text-lg font-bold text-slate-100">
               {ORDER_STATUS_LABEL[orderStatus] ?? orderStatus}
             </p>
-
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
               {statusMessage}
             </p>
@@ -328,7 +334,44 @@ export default function PaymentPage() {
         </button>
       </div>
 
-      {!canReview && (
+      {/* KHUSUS STATUS PROCESSING: LINK PRIVATE SERVER */}
+      {isProcessing && (
+        <div className="glass mt-6 rounded-2xl p-6 text-center">
+          <Gamepad2 className="mx-auto h-12 w-12 text-neon-blue" />
+
+          <h2 className="mt-3 font-display text-xl font-bold text-slate-100">
+            Private Server Roblox
+          </h2>
+
+          <p className="mt-2 text-sm text-slate-400">
+            Pesananmu sedang diproses. Gunakan tautan di bawah untuk masuk ke Private Server Roblox.
+          </p>
+
+          {validPrivateServerUrl ? (
+            <a
+              href={privateServerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-gold mx-auto mt-6 inline-flex"
+            >
+              <ExternalLink className="h-5 w-5" />
+              Buka Private Server
+            </a>
+          ) : (
+            <div className="mt-5 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-sm text-amber-200">
+              <Clock className="mx-auto mb-2 h-6 w-6" />
+              Link Private Server belum tersedia atau belum valid. Silakan perbarui halaman beberapa saat lagi.
+            </div>
+          )}
+
+          <p className="mt-5 text-xs text-slate-500">
+            Halaman ini diperbarui otomatis setiap 8 detik.
+          </p>
+        </div>
+      )}
+
+      {/* PEMBAYARAN HANYA UNTUK STATUS SELAIN PROCESSING DAN COMPLETED */}
+      {!canReview && !isProcessing && (
         <div className="mt-6 grid gap-6 md:grid-cols-2">
           <div className="glass rounded-2xl p-6">
             <h2 className="font-display text-lg font-bold">
@@ -392,7 +435,6 @@ export default function PaymentPage() {
                     alt="QRIS"
                     className="mx-auto w-full max-w-56 rounded-xl bg-white p-2"
                   />
-
                   <p className="mt-3 text-center text-xs text-slate-400">
                     a.n.{" "}
                     <b className="text-slate-200">
@@ -433,7 +475,6 @@ export default function PaymentPage() {
                       <p className="font-mono text-base font-bold tracking-wider text-slate-100">
                         {account.account_number}
                       </p>
-
                       <button
                         onClick={() => copy(account.account_number)}
                         className="btn-gold !px-3 !py-1.5 text-xs"
@@ -452,7 +493,6 @@ export default function PaymentPage() {
                 <h3 className="text-xs font-bold uppercase tracking-wider text-gold-light">
                   Petunjuk Pembayaran
                 </h3>
-
                 <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-slate-400">
                   <li>
                     Bayar <b>tepat</b> sebesar {formatIDR(total)} ke tujuan di atas.
@@ -471,15 +511,14 @@ export default function PaymentPage() {
         </div>
       )}
 
+      {/* TESTIMONI HANYA JIKA PESANAN SELESAI DAN PEMBAYARAN TERVERIFIKASI */}
       {canReview && (
         <div className="glass mt-6 rounded-2xl p-6">
           <div className="text-center">
             <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-400" />
-
             <h2 className="mt-3 font-display text-xl font-bold text-emerald-400">
               Pesanan Berhasil Diselesaikan!
             </h2>
-
             <p className="mt-2 text-sm text-slate-400">
               Terima kasih telah berbelanja di LARAZH STORE GAMING.
               Kami senang bisa melayani kamu.
@@ -489,11 +528,9 @@ export default function PaymentPage() {
           {reviewSubmitted ? (
             <div className="mt-6 rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-5 text-center">
               <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-400" />
-
               <h3 className="mt-3 font-bold text-emerald-300">
                 Testimoni Berhasil Dikirim!
               </h3>
-
               <p className="mt-2 text-sm text-slate-300">
                 Terima kasih atas ulasanmu. Testimoni sedang menunggu
                 persetujuan admin sebelum ditampilkan di toko.
@@ -505,7 +542,6 @@ export default function PaymentPage() {
                 <h3 className="font-display text-lg font-bold">
                   Bagaimana pengalaman belanjamu?
                 </h3>
-
                 <p className="mt-1 text-xs text-slate-400">
                   Berikan rating dan ulasan untuk membantu pelanggan lainnya.
                 </p>
@@ -515,7 +551,6 @@ export default function PaymentPage() {
                 <label className="mb-3 block text-center text-sm font-semibold">
                   Rating Pengalaman
                 </label>
-
                 <div className="flex justify-center gap-2">
                   {[1, 2, 3, 4, 5].map((value) => (
                     <button
@@ -535,7 +570,6 @@ export default function PaymentPage() {
                     </button>
                   ))}
                 </div>
-
                 <p className="mt-2 text-center text-xs text-slate-400">
                   {reviewRating} dari 5 bintang
                 </p>
@@ -545,7 +579,6 @@ export default function PaymentPage() {
                 <label className="mb-2 block text-sm font-medium">
                   Ulasan Kamu
                 </label>
-
                 <textarea
                   value={reviewMessage}
                   onChange={(e) => setReviewMessage(e.target.value)}
@@ -556,7 +589,6 @@ export default function PaymentPage() {
                   required
                   className="input w-full resize-y"
                 />
-
                 <p className="mt-1 text-right text-xs text-slate-500">
                   {reviewMessage.length}/1000 karakter
                 </p>
@@ -588,7 +620,8 @@ export default function PaymentPage() {
         </div>
       )}
 
-      {!canReview && (
+      {/* FOOTER PEMBAYARAN DISEMBUNYIKAN SAAT PROCESSING */}
+      {!canReview && !isProcessing && (
         <div className="glass mt-6 rounded-2xl p-6 text-center">
           {orderStatus !== "completed" && orderStatus !== "cancelled" && (
             <>
