@@ -2,7 +2,13 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Eye, RefreshCw, BellRing, X } from "lucide-react";
+import {
+  Eye,
+  RefreshCw,
+  BellRing,
+  X,
+  Trash2,
+} from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Modal, OrderBadge, PaymentBadge, Spinner } from "@/components/ui";
 import { useToast } from "@/components/providers";
@@ -16,6 +22,7 @@ export default function AdminOrders() {
   const [newOrder, setNewOrder] = useState<Order | null>(null);
   const [filter, setFilter] = useState("all");
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase
@@ -152,6 +159,60 @@ export default function AdminOrders() {
     }
   };
 
+  // Menghapus pesanan
+  const deleteOrder = async (order: Order) => {
+    if (deletingId) return;
+
+    const confirmed = window.confirm(
+      `Yakin ingin menghapus pesanan ${order.order_number} milik ${order.customer_name}?\n\nTindakan ini tidak dapat dibatalkan.`
+    );
+
+    if (!confirmed) return;
+
+    setDeletingId(order.id);
+
+    try {
+      const { data, error } = await supabase
+        .from("orders")
+        .delete()
+        .eq("id", order.id)
+        .select("id");
+
+      if (error) {
+        console.error("Gagal menghapus pesanan:", error);
+        push(
+          "Gagal menghapus pesanan. Periksa izin admin dan relasi database.",
+          "error"
+        );
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        push("Pesanan tidak ditemukan atau tidak memiliki izin untuk dihapus.", "error");
+        return;
+      }
+
+      setOrders((current) =>
+        current ? current.filter((item) => item.id !== order.id) : []
+      );
+
+      if (selected?.id === order.id) {
+        setSelected(null);
+      }
+
+      if (newOrder?.id === order.id) {
+        setNewOrder(null);
+      }
+
+      push("Pesanan berhasil dihapus.", "success");
+    } catch (error) {
+      console.error("Kesalahan penghapusan pesanan:", error);
+      push("Terjadi kesalahan saat menghapus pesanan.", "error");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const filtered = (orders ?? []).filter((order) => {
     if (filter === "all") return true;
     if (filter === "pending") return order.payment_status === "pending";
@@ -208,7 +269,7 @@ export default function AdminOrders() {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[850px] text-left text-sm">
+            <table className="w-full min-w-[950px] text-left text-sm">
               <thead className="bg-white/5 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-4 py-3">Nomor</th>
@@ -217,7 +278,7 @@ export default function AdminOrders() {
                   <th className="px-4 py-3">Pembayaran</th>
                   <th className="px-4 py-3">Pesanan</th>
                   <th className="px-4 py-3">Tanggal</th>
-                  <th className="px-4 py-3">Detail</th>
+                  <th className="px-4 py-3">Aksi</th>
                 </tr>
               </thead>
 
@@ -246,13 +307,28 @@ export default function AdminOrders() {
                       {formatDateID(order.created_at)}
                     </td>
                     <td className="px-4 py-4">
-                      <button
-                        onClick={() => setSelected(order)}
-                        className="btn-ghost !p-2"
-                        title="Lihat detail"
-                      >
-                        <Eye className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => setSelected(order)}
+                          className="btn-ghost !p-2"
+                          title="Lihat detail"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+
+                        <button
+                          onClick={() => deleteOrder(order)}
+                          disabled={deletingId !== null}
+                          className="rounded-xl border border-red-500/20 bg-red-500/10 p-2 text-red-400 transition hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                          title="Hapus pesanan"
+                        >
+                          {deletingId === order.id ? (
+                            <RefreshCw className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -435,26 +511,37 @@ export default function AdminOrders() {
               </div>
             </div>
 
-            <div className="flex justify-end gap-3">
+            <div className="flex flex-wrap justify-between gap-3">
               <button
-                onClick={() => setSelected(null)}
-                className="btn-ghost"
+                onClick={() => deleteOrder(selected)}
+                disabled={deletingId !== null || saving}
+                className="flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-2 text-sm font-bold text-red-400 transition hover:bg-red-500/20 disabled:opacity-50"
               >
-                Tutup
+                <Trash2 className="h-4 w-4" />
+                {deletingId === selected.id ? "Menghapus..." : "Hapus Pesanan"}
               </button>
 
-              <button
-                disabled={saving}
-                onClick={() =>
-                  updateOrder(selected.id, {
-                    payment_status: selected.payment_status,
-                    order_status: selected.order_status,
-                  })
-                }
-                className="btn-gold"
-              >
-                {saving ? "Menyimpan..." : "Simpan Perubahan"}
-              </button>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => setSelected(null)}
+                  className="btn-ghost"
+                >
+                  Tutup
+                </button>
+
+                <button
+                  disabled={saving || deletingId !== null}
+                  onClick={() =>
+                    updateOrder(selected.id, {
+                      payment_status: selected.payment_status,
+                      order_status: selected.order_status,
+                    })
+                  }
+                  className="btn-gold"
+                >
+                  {saving ? "Menyimpan..." : "Simpan Perubahan"}
+                </button>
+              </div>
             </div>
           </div>
         )}
