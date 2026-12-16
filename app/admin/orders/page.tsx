@@ -2,7 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Eye, RefreshCw } from "lucide-react";
+import { Eye, RefreshCw, BellRing, X } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Modal, OrderBadge, PaymentBadge, Spinner } from "@/components/ui";
 import { useToast } from "@/components/providers";
@@ -13,6 +13,7 @@ export default function AdminOrders() {
   const { push } = useToast();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [selected, setSelected] = useState<Order | null>(null);
+  const [newOrder, setNewOrder] = useState<Order | null>(null);
   const [filter, setFilter] = useState("all");
   const [saving, setSaving] = useState(false);
 
@@ -34,6 +35,59 @@ export default function AdminOrders() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Notifikasi pesanan baru secara real-time
+  useEffect(() => {
+    const channel = supabase
+      .channel("admin-orders-notification")
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "orders",
+        },
+        async (payload) => {
+          const insertedOrder = payload.new as Order;
+
+          const { data, error } = await supabase
+            .from("orders")
+            .select("*, order_items(*)")
+            .eq("id", insertedOrder.id)
+            .single();
+
+          if (error || !data) {
+            console.error("Gagal mengambil pesanan baru:", error);
+            await load();
+            return;
+          }
+
+          const order = data as Order;
+
+          setOrders((current) => {
+            if (!current) return [order];
+
+            if (current.some((item) => item.id === order.id)) {
+              return current;
+            }
+
+            return [order, ...current];
+          });
+
+          setNewOrder(order);
+          push("Pesanan baru masuk!", "success");
+        }
+      )
+      .subscribe((status) => {
+        if (status === "CHANNEL_ERROR") {
+          console.error("Koneksi notifikasi pesanan gagal.");
+        }
+      });
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [load, push]);
 
   const updateOrder = async (
     id: string,
@@ -195,6 +249,77 @@ export default function AdminOrders() {
           </div>
         )}
       </div>
+
+      {/* Pop-up pesanan baru */}
+      {newOrder && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="relative w-full max-w-md rounded-2xl border border-gold/40 bg-[#171C26] p-6 shadow-2xl">
+            <button
+              onClick={() => setNewOrder(null)}
+              className="absolute right-4 top-4 rounded-lg p-2 text-slate-400 hover:bg-white/10 hover:text-white"
+              aria-label="Tutup notifikasi"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="mb-5 flex flex-col items-center text-center">
+              <div className="mb-4 grid h-16 w-16 place-items-center rounded-full bg-gold/15 text-gold">
+                <BellRing className="h-8 w-8" />
+              </div>
+
+              <h2 className="text-xl font-extrabold text-gold">
+                Pesanan Baru Masuk!
+              </h2>
+
+              <p className="mt-2 text-sm text-slate-400">
+                Ada pelanggan baru yang melakukan pemesanan.
+              </p>
+            </div>
+
+            <div className="space-y-3 rounded-xl bg-white/5 p-4 text-sm">
+              <div>
+                <p className="text-xs text-slate-500">Nomor Pesanan</p>
+                <p className="font-mono font-bold text-gold">
+                  {newOrder.order_number}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs text-slate-500">Nama Pembeli</p>
+                <p className="font-semibold text-white">
+                  {newOrder.customer_name}
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs text-slate-500">Total Pembayaran</p>
+                <p className="text-lg font-extrabold text-gold">
+                  {formatIDR(newOrder.total)}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex gap-3">
+              <button
+                onClick={() => setNewOrder(null)}
+                className="btn-ghost flex-1 justify-center"
+              >
+                Nanti
+              </button>
+
+              <button
+                onClick={() => {
+                  setSelected(newOrder);
+                  setNewOrder(null);
+                }}
+                className="btn-gold flex-1 justify-center"
+              >
+                Lihat Pesanan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <Modal
         open={!!selected}
