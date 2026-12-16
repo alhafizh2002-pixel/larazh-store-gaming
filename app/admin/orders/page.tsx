@@ -8,6 +8,8 @@ import {
   BellRing,
   X,
   Trash2,
+  Link as LinkIcon,
+  ExternalLink,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { Modal, OrderBadge, PaymentBadge, Spinner } from "@/components/ui";
@@ -15,11 +17,15 @@ import { useToast } from "@/components/providers";
 import { formatDateID, formatIDR } from "@/lib/utils";
 import type { Order } from "@/lib/types";
 
+type AdminOrder = Order & {
+  private_server_url?: string | null;
+};
+
 export default function AdminOrders() {
   const { push } = useToast();
-  const [orders, setOrders] = useState<Order[] | null>(null);
-  const [selected, setSelected] = useState<Order | null>(null);
-  const [newOrder, setNewOrder] = useState<Order | null>(null);
+  const [orders, setOrders] = useState<AdminOrder[] | null>(null);
+  const [selected, setSelected] = useState<AdminOrder | null>(null);
+  const [newOrder, setNewOrder] = useState<AdminOrder | null>(null);
   const [filter, setFilter] = useState("all");
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -37,7 +43,7 @@ export default function AdminOrders() {
       return;
     }
 
-    setOrders((data as Order[]) ?? []);
+    setOrders((data as AdminOrder[]) ?? []);
   }, [push]);
 
   useEffect(() => {
@@ -60,7 +66,7 @@ export default function AdminOrders() {
         async (payload) => {
           console.log("PESANAN BARU TERDETEKSI:", payload);
 
-          const insertedOrder = payload.new as Order;
+          const insertedOrder = payload.new as AdminOrder;
 
           const { data, error } = await supabase
             .from("orders")
@@ -74,7 +80,7 @@ export default function AdminOrders() {
             return;
           }
 
-          const order = data as Order;
+          const order = data as AdminOrder;
 
           setOrders((current) => {
             if (!current) return [order];
@@ -111,12 +117,47 @@ export default function AdminOrders() {
     };
   }, [load, push]);
 
-  const updateOrder = async (id: string, values: Partial<Order>) => {
+  // Memperbarui status dan link Private Server
+  const updateOrder = async (
+    id: string,
+    values: Partial<AdminOrder>
+  ) => {
     const currentOrder = orders?.find((order) => order.id === id);
 
     if (!currentOrder) {
       push("Pesanan tidak ditemukan.", "error");
       return;
+    }
+
+    const privateServerUrl = (
+      values.private_server_url ?? ""
+    ).trim();
+
+    if (values.order_status === "processing" && !privateServerUrl) {
+      push(
+        "Masukkan link Private Server Roblox sebelum mengubah status menjadi Diproses.",
+        "error"
+      );
+      return;
+    }
+
+    if (privateServerUrl) {
+      try {
+        const parsedUrl = new URL(privateServerUrl);
+
+        const validRobloxDomain =
+          parsedUrl.protocol === "https:" &&
+          (parsedUrl.hostname === "roblox.com" ||
+            parsedUrl.hostname.endsWith(".roblox.com"));
+
+        if (!validRobloxDomain) {
+          push("Masukkan link Private Server Roblox yang valid.", "error");
+          return;
+        }
+      } catch {
+        push("Format link Private Server tidak valid.", "error");
+        return;
+      }
     }
 
     if (
@@ -133,6 +174,24 @@ export default function AdminOrders() {
     setSaving(true);
 
     try {
+      // Simpan link Private Server ke database
+      const { error: linkError } = await supabase
+        .from("orders")
+        .update({
+          private_server_url: privateServerUrl || null,
+        })
+        .eq("id", id);
+
+      if (linkError) {
+        console.error("Gagal menyimpan link Private Server:", linkError);
+        push(
+          "Gagal menyimpan link Private Server. Periksa izin database admin.",
+          "error"
+        );
+        return;
+      }
+
+      // Perbarui status pesanan melalui RPC yang sudah digunakan
       const { error } = await supabase.rpc(
         "admin_update_order_status",
         {
@@ -144,11 +203,11 @@ export default function AdminOrders() {
 
       if (error) {
         console.error("Update order failed:", error);
-        push("Gagal memperbarui pesanan.", "error");
+        push("Link tersimpan, tetapi gagal memperbarui status pesanan.", "error");
         return;
       }
 
-      push("Status pesanan berhasil diperbarui.");
+      push("Pesanan dan link Private Server berhasil diperbarui.");
       setSelected(null);
       await load();
     } catch (error) {
@@ -160,7 +219,7 @@ export default function AdminOrders() {
   };
 
   // Menghapus pesanan
-  const deleteOrder = async (order: Order) => {
+  const deleteOrder = async (order: AdminOrder) => {
     if (deletingId) return;
 
     const confirmed = window.confirm(
@@ -472,6 +531,45 @@ export default function AdminOrders() {
               </div>
             </div>
 
+            {/* Link Private Server Roblox */}
+            <div className="rounded-xl border border-gold/20 bg-gold/5 p-4">
+              <label className="mb-2 flex items-center gap-2 text-sm font-bold text-gold">
+                <LinkIcon className="h-4 w-4" />
+                Link Private Server Roblox
+              </label>
+
+              <input
+                type="url"
+                className="input w-full"
+                placeholder="https://www.roblox.com/share?code=..."
+                value={selected.private_server_url ?? ""}
+                onChange={(e) =>
+                  setSelected({
+                    ...selected,
+                    private_server_url: e.target.value,
+                  })
+                }
+              />
+
+              <p className="mt-2 text-xs leading-relaxed text-slate-400">
+                Masukkan link Private Server Roblox milik admin.
+                Link ini akan ditampilkan kepada pembeli ketika status
+                pesanan menjadi Diproses.
+              </p>
+
+              {selected.private_server_url && (
+                <a
+                  href={selected.private_server_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex items-center gap-2 text-xs font-semibold text-neon-blue hover:underline"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Buka link Private Server
+                </a>
+              )}
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="label">Status Pembayaran</label>
@@ -535,6 +633,7 @@ export default function AdminOrders() {
                     updateOrder(selected.id, {
                       payment_status: selected.payment_status,
                       order_status: selected.order_status,
+                      private_server_url: selected.private_server_url,
                     })
                   }
                   className="btn-gold"
