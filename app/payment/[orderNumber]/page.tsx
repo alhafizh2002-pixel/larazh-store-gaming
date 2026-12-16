@@ -14,6 +14,7 @@ import {
   QrCode,
   RefreshCw,
   Smartphone,
+  Star,
   XCircle
 } from "lucide-react";
 
@@ -29,6 +30,13 @@ const METHOD_LABEL: Record<string, string> = {
   TRANSFER: "Transfer Bank"
 };
 
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  pending: "Menunggu Pembayaran",
+  processing: "Sedang Diproses",
+  completed: "Pesanan Selesai",
+  cancelled: "Pesanan Dibatalkan"
+};
+
 export default function PaymentPage() {
   const { orderNumber } = useParams() as {
     orderNumber: string;
@@ -42,6 +50,11 @@ export default function PaymentPage() {
   const [authorized, setAuthorized] = useState(false);
   const [checking, setChecking] = useState(true);
   const [statusError, setStatusError] = useState(false);
+
+  const [reviewMessage, setReviewMessage] = useState("");
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [reviewSubmitted, setReviewSubmitted] = useState(false);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -68,7 +81,7 @@ export default function PaymentPage() {
       });
 
       if (error) {
-        console.error("Gagal memeriksa status pesanan.");
+        console.error("Gagal memeriksa status pesanan:", error);
         setStatusError(true);
         setChecking(false);
         return;
@@ -89,7 +102,8 @@ export default function PaymentPage() {
       setAuthorized(true);
       setStatusError(false);
       setChecking(false);
-    } catch {
+    } catch (error) {
+      console.error("Kesalahan memeriksa pesanan:", error);
       setStatusError(true);
       setChecking(false);
     }
@@ -108,6 +122,51 @@ export default function PaymentPage() {
       .writeText(text)
       .then(() => push("Nomor berhasil disalin!"))
       .catch(() => push("Gagal menyalin nomor.", "error"));
+  };
+
+  const submitTestimonial = async (
+    e: React.FormEvent<HTMLFormElement>
+  ) => {
+    e.preventDefault();
+
+    if (!summary || !status) return;
+
+    if (status.order_status !== "completed" || status.payment_status !== "verified") {
+      push("Testimoni hanya bisa dikirim setelah pesanan selesai.", "error");
+      return;
+    }
+
+    if (reviewMessage.trim().length < 5) {
+      push("Ulasan minimal 5 karakter.", "error");
+      return;
+    }
+
+    setReviewSaving(true);
+
+    const { error } = await supabase.rpc("submit_order_testimonial", {
+      p_order_number: summary.order_number,
+      p_tracking_token: summary.tracking_token,
+      p_message: reviewMessage.trim(),
+      p_rating: reviewRating
+    });
+
+    setReviewSaving(false);
+
+    if (error) {
+      console.error("Gagal mengirim testimoni:", error);
+
+      if (error.code === "23505") {
+        push("Pesanan ini sudah pernah mengirim testimoni.", "error");
+      } else {
+        push(error.message || "Gagal mengirim testimoni.", "error");
+      }
+
+      return;
+    }
+
+    setReviewSubmitted(true);
+    setReviewMessage("");
+    push("Terima kasih! Testimoni berhasil dikirim dan menunggu persetujuan admin.");
   };
 
   const total = status?.total ?? summary?.total ?? 0;
@@ -148,11 +207,37 @@ export default function PaymentPage() {
         .join("\n")
     : "";
 
-  const statusIcon = {
-    pending: <Clock className="h-6 w-6 text-amber-400" />,
-    verified: <CheckCircle2 className="h-6 w-6 text-emerald-400" />,
-    rejected: <XCircle className="h-6 w-6 text-red-400" />
-  };
+  const orderStatus = status?.order_status ?? "pending";
+  const paymentStatus = status?.payment_status ?? "pending";
+
+  const canReview =
+    orderStatus === "completed" && paymentStatus === "verified";
+
+  const statusIcon =
+    orderStatus === "completed" ? (
+      <CheckCircle2 className="h-7 w-7 text-emerald-400" />
+    ) : orderStatus === "cancelled" ? (
+      <XCircle className="h-7 w-7 text-red-400" />
+    ) : orderStatus === "processing" ? (
+      <RefreshCw className="h-7 w-7 animate-spin text-neon-blue" />
+    ) : paymentStatus === "rejected" ? (
+      <XCircle className="h-7 w-7 text-red-400" />
+    ) : (
+      <Clock className="h-7 w-7 text-amber-400" />
+    );
+
+  const statusMessage =
+    orderStatus === "completed"
+      ? "Pesananmu telah selesai. Terima kasih sudah berbelanja di LARAZH STORE GAMING!"
+      : orderStatus === "cancelled"
+      ? "Pesanan ini telah dibatalkan. Silakan hubungi admin jika membutuhkan bantuan."
+      : orderStatus === "processing"
+      ? "Pembayaran telah diverifikasi dan pesananmu sedang dikerjakan oleh admin."
+      : paymentStatus === "rejected"
+      ? "Pembayaran ditolak. Silakan hubungi admin via WhatsApp untuk bantuan."
+      : paymentStatus === "verified"
+      ? "Pembayaran terverifikasi. Pesananmu sedang menunggu proses pengerjaan."
+      : "Menunggu pembayaran dan verifikasi admin. Pesanan belum dianggap lunas.";
 
   if (checking) {
     return (
@@ -217,18 +302,18 @@ export default function PaymentPage() {
           <span>{formatDateID(status.created_at)}</span>
         </div>
 
-        <div className="mt-6 flex items-center justify-center gap-2">
-          {statusIcon[
-            (status.payment_status ?? "pending") as keyof typeof statusIcon
-          ]}
+        <div className="mt-6 flex flex-col items-center justify-center gap-3">
+          {statusIcon}
 
-          <p className="text-sm text-slate-300">
-            {status.payment_status === "verified"
-              ? "Pembayaran terverifikasi! Pesananmu sedang diproses."
-              : status.payment_status === "rejected"
-              ? "Pembayaran ditolak. Silakan hubungi admin via WhatsApp untuk bantuan."
-              : "Menunggu pembayaran & verifikasi admin. Pesanan belum dianggap lunas."}
-          </p>
+          <div>
+            <p className="font-display text-lg font-bold text-slate-100">
+              {ORDER_STATUS_LABEL[orderStatus] ?? orderStatus}
+            </p>
+
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              {statusMessage}
+            </p>
+          </div>
         </div>
 
         <button
@@ -358,57 +443,182 @@ export default function PaymentPage() {
             </div>
           )}
 
-          <div className="mt-5 rounded-xl border border-white/10 bg-white/5 p-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gold-light">
-              Petunjuk Pembayaran
-            </h3>
+          {orderStatus === "pending" && (
+            <div className="mt-5 rounded-xl border border-white/10 bg-white/5 p-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-gold-light">
+                Petunjuk Pembayaran
+              </h3>
 
-            <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-slate-400">
-              <li>
-                Bayar <b>tepat</b> sebesar {formatIDR(total)} ke tujuan di atas.
-              </li>
-              <li>Simpan bukti pembayaran (screenshot).</li>
-              <li>
-                Klik tombol <b>"Konfirmasi via WhatsApp"</b> di bawah.
-              </li>
-              <li>
-                Admin akan memverifikasi & memproses pesananmu. Status di
-                halaman ini akan berubah otomatis.
-              </li>
-            </ol>
-          </div>
+              <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-slate-400">
+                <li>
+                  Bayar <b>tepat</b> sebesar {formatIDR(total)} ke tujuan di atas.
+                </li>
+                <li>Simpan bukti pembayaran (screenshot).</li>
+                <li>
+                  Klik tombol <b>"Konfirmasi via WhatsApp"</b> di bawah.
+                </li>
+                <li>
+                  Admin akan memverifikasi pembayaran dan memproses pesananmu.
+                </li>
+              </ol>
+            </div>
+          )}
         </div>
       </div>
 
-      <div className="glass mt-6 rounded-2xl p-6 text-center">
-        {waPlaceholder && (
-          <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-left text-xs text-amber-200">
-            <AlertTriangle className="h-4 w-4 shrink-0" />
-            Nomor WhatsApp toko belum diatur admin — tombol di bawah belum
-            aktif sampai admin mengisinya di dashboard.
+      {canReview && (
+        <div className="glass mt-6 rounded-2xl p-6">
+          <div className="text-center">
+            <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-400" />
+
+            <h2 className="mt-3 font-display text-xl font-bold text-emerald-400">
+              Pesanan Berhasil Diselesaikan!
+            </h2>
+
+            <p className="mt-2 text-sm text-slate-400">
+              Terima kasih telah berbelanja di LARAZH STORE GAMING.
+              Kami senang bisa melayani kamu.
+            </p>
           </div>
-        )}
 
-        {settings?.whatsapp_number && !waPlaceholder ? (
-          <a
-            href={waLink(settings.whatsapp_number, waMessage)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-gold mx-auto inline-flex"
-          >
-            <MessageCircle className="h-5 w-5" />
-            Konfirmasi via WhatsApp
-          </a>
-        ) : (
-          <button disabled className="btn-gold mx-auto inline-flex opacity-50">
-            <MessageCircle className="h-5 w-5" />
-            Konfirmasi via WhatsApp
-          </button>
-        )}
+          {reviewSubmitted ? (
+            <div className="mt-6 rounded-xl border border-emerald-400/20 bg-emerald-400/10 p-5 text-center">
+              <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-400" />
 
-        <p className="mt-3 text-xs text-slate-500">
-          Jangan lupa kirim bukti pembayaran kepada admin.
-        </p>
+              <h3 className="mt-3 font-bold text-emerald-300">
+                Testimoni Berhasil Dikirim!
+              </h3>
+
+              <p className="mt-2 text-sm text-slate-300">
+                Terima kasih atas ulasanmu. Testimoni sedang menunggu
+                persetujuan admin sebelum ditampilkan di toko.
+              </p>
+            </div>
+          ) : (
+            <form onSubmit={submitTestimonial} className="mt-6 space-y-4">
+              <div className="text-center">
+                <h3 className="font-display text-lg font-bold">
+                  Bagaimana pengalaman belanjamu?
+                </h3>
+
+                <p className="mt-1 text-xs text-slate-400">
+                  Berikan rating dan ulasan untuk membantu pelanggan lainnya.
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-3 block text-center text-sm font-semibold">
+                  Rating Pengalaman
+                </label>
+
+                <div className="flex justify-center gap-2">
+                  {[1, 2, 3, 4, 5].map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setReviewRating(value)}
+                      aria-label={`${value} bintang`}
+                      className="rounded-lg p-1 transition hover:scale-110"
+                    >
+                      <Star
+                        className={`h-8 w-8 ${
+                          value <= reviewRating
+                            ? "fill-amber-400 text-amber-400"
+                            : "text-slate-600"
+                        }`}
+                      />
+                    </button>
+                  ))}
+                </div>
+
+                <p className="mt-2 text-center text-xs text-slate-400">
+                  {reviewRating} dari 5 bintang
+                </p>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-medium">
+                  Ulasan Kamu
+                </label>
+
+                <textarea
+                  value={reviewMessage}
+                  onChange={(e) => setReviewMessage(e.target.value)}
+                  placeholder="Ceritakan pengalaman belanjamu di LARAZH STORE GAMING..."
+                  maxLength={1000}
+                  minLength={5}
+                  rows={4}
+                  required
+                  className="input w-full resize-y"
+                />
+
+                <p className="mt-1 text-right text-xs text-slate-500">
+                  {reviewMessage.length}/1000 karakter
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                disabled={reviewSaving || reviewMessage.trim().length < 5}
+                className="btn-gold w-full justify-center disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {reviewSaving ? (
+                  <>
+                    <RefreshCw className="h-4 w-4 animate-spin" />
+                    Mengirim Testimoni...
+                  </>
+                ) : (
+                  <>
+                    <Star className="h-4 w-4" />
+                    Kirim Testimoni
+                  </>
+                )}
+              </button>
+
+              <p className="text-center text-xs text-slate-500">
+                Testimoni akan diperiksa admin sebelum ditampilkan di halaman toko.
+              </p>
+            </form>
+          )}
+        </div>
+      )}
+
+      <div className="glass mt-6 rounded-2xl p-6 text-center">
+        {orderStatus !== "completed" && orderStatus !== "cancelled" && (
+          <>
+            {waPlaceholder && (
+              <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 p-3 text-left text-xs text-amber-200">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                Nomor WhatsApp toko belum diatur admin — tombol di bawah belum
+                aktif sampai admin mengisinya di dashboard.
+              </div>
+            )}
+
+            {settings?.whatsapp_number && !waPlaceholder ? (
+              <a
+                href={waLink(settings.whatsapp_number, waMessage)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-gold mx-auto inline-flex"
+              >
+                <MessageCircle className="h-5 w-5" />
+                Konfirmasi via WhatsApp
+              </a>
+            ) : (
+              <button
+                disabled
+                className="btn-gold mx-auto inline-flex opacity-50"
+              >
+                <MessageCircle className="h-5 w-5" />
+                Konfirmasi via WhatsApp
+              </button>
+            )}
+
+            <p className="mt-3 text-xs text-slate-500">
+              Jangan lupa kirim bukti pembayaran kepada admin.
+            </p>
+          </>
+        )}
 
         <Link
           href="/products"
